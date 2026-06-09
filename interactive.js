@@ -117,6 +117,51 @@ const renderProcessForDisplay = (process_, flags, memoryThreshold, cpuThreshold)
 	};
 };
 
+const renderProcessGroupForDisplay = (label, processes) => ({
+	name: label,
+	value: processes.map(process_ => process_.pid),
+});
+
+const getDuplicateProcessGroups = processes => {
+	const groups = new Map();
+
+	for (const process_ of processes) {
+		const group = groups.get(process_.name) ?? [];
+		group.push(process_);
+		groups.set(process_.name, group);
+	}
+
+	return groups;
+};
+
+const createProcessChoices = (processes, term, {flags, memoryThreshold, cpuThreshold}) => {
+	const groups = getDuplicateProcessGroups(processes);
+	const remainingByName = new Map([...groups].map(([name, group]) => [name, group.length]));
+	const choices = [];
+
+	for (const process_ of processes) {
+		choices.push(renderProcessForDisplay(process_, flags, memoryThreshold, cpuThreshold));
+
+		if (!term) {
+			continue;
+		}
+
+		const group = groups.get(process_.name);
+		if (group.length < 2) {
+			continue;
+		}
+
+		const remaining = remainingByName.get(process_.name) - 1;
+		remainingByName.set(process_.name, remaining);
+
+		if (remaining === 0) {
+			choices.push(renderProcessGroupForDisplay(`Kill all ${group.length} ${process_.name} processes`, group));
+		}
+	}
+
+	return choices;
+};
+
 const searchProcessesByPort = (processes, port) => processes.filter(process_ => process_.ports.includes(port));
 
 const searchProcessByPid = (processes, pid) => processes.find(process_ => String(process_.pid) === pid);
@@ -261,7 +306,7 @@ const listProcesses = async (processes, flags) => {
 		pageSize: 10,
 		async source(term = '') {
 			const matchingProcesses = filterAndSortProcesses(processes, term, searcher, flags);
-			return matchingProcesses.map(process_ => renderProcessForDisplay(process_, flags, memoryThreshold, cpuThreshold));
+			return createProcessChoices(matchingProcesses, term, {flags, memoryThreshold, cpuThreshold});
 		},
 	});
 
@@ -284,4 +329,4 @@ const init = async flags => {
 	listProcesses(processesWithPorts, flags);
 };
 
-export {init, handleFkillError};
+export {init, handleFkillError, createProcessChoices};
